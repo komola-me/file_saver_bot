@@ -1,23 +1,20 @@
-from aiogram import Router, types
+from aiogram import Router, types, F
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from aiogram.filters.callback_data import CallbackData
 
 from app.keyboards import categories_keyboard,  files_keyboard, FileCallback
 from app.services.file import get_files_page, get_file
 from app.services.user import get_or_create_user
 from app.models import Category, FileType
 
+from app.handlers.callbacks import FileCallback, FilesPageCallback, CategoryCallback
+
 router = Router()
 
-class CategoryCallback(CallbackData, prefix="cat"):
-    id: int
-    page: int = 1
-
-
-class FilesPageCallback(CallbackData, prefix="page"):
-    category_id: int
-    page: int
+async def get_category_name(session: AsyncSession, category_id: int) -> str:
+    result = await session.execute(select(Category).where(Category.id == category_id))
+    category = result.scalar_one_or_none()
+    return category.name if category else ""
 
 
 @router.callback_query(lambda c: c.data == "my_files")
@@ -61,9 +58,12 @@ async def open_category(
     if not files:
         return await callback.message.answer("This category has no files yet.")
 
+    category = await session.get(Category, callback_data.id)
+    category_name = category.name
+
     await callback.message.answer(
         "📄 Files:",
-        reply_markup=files_keyboard(callback_data.id, files, callback_data.page, has_next),
+        reply_markup=files_keyboard(callback_data.id, files, callback_data.page, has_next, category_name),
     )
     await callback.answer()
 
@@ -78,9 +78,21 @@ async def paginate_files(
     files, has_next = await get_files_page(
         session, callback_data.category_id, user.id, page=callback_data.page
     )
+    if not files:
+        await callback.answer("No files found on this page.", show_alert=True)
+        return
 
-    await callback.message.edit_reply_markup(
-        reply_markup=files_keyboard(callback_data.category_id, files, callback_data.page, has_next)
+    category_name = await get_category_name(session, callback_data.category_id)
+
+    await callback.message.edit_text(
+        "📄 Files:",
+        reply_markup=files_keyboard(
+            category_id=callback_data.category_id,
+            files=files,
+            page=callback_data.page,
+            has_next=has_next,
+            category_name=category_name
+        ),
     )
     await callback.answer()
 

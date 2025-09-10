@@ -3,11 +3,13 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.fsm.context import FSMContext
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import select
 
 from app.services.user import get_or_create_user
 from app.services.category import get_or_create_category
 from app.services.file import save_file
-from app.models import FileType
+from app.models import FileType, Category
+from app.keyboards import back_to_menu_keyboard
 
 router = Router()
 
@@ -34,6 +36,10 @@ async def receive_file(message: Message, state: FSMContext, session: AsyncSessio
     user = await get_or_create_user(session, message.from_user)
 
     data = await state.get_data()
+
+    category_name = data.get("category_name")
+    if not category_name:
+        return await message.answer("❌ Category not found. Please start again.")
 
     category = await get_or_create_category(session, data["category_name"], user.id)
 
@@ -82,26 +88,14 @@ async def receive_file(message: Message, state: FSMContext, session: AsyncSessio
         category_id=category.id,
     )
 
-    await message.answer(f"✅ File saved in category: {category.name}")
+    await message.answer(f"✅ File saved in category: {category.name}", reply_markup=back_to_menu_keyboard())
     await state.clear()
 
 
-@router.message(UploadStates.waiting_for_file, F.document)
-async def receive_file(message: Message, state: FSMContext, session: AsyncSession):
-    user = await get_or_create_user(session, message.from_user)
-
-    data = await state.get_data()
-
-    category = await get_or_create_category(session, data["category_name"], user.id)
-
-    await save_file(
-        session,
-        tg_file_id=message.document.file_id,
-        file_name=message.document.file_name,
-        file_type=FileType.DOCUMENT,
-        file_size=message.document.file_size,
-        user_id=user.id,
-        category_id=category.id,
-    )
-    await message.answer(f"✅ File saved in category: {category.name}")
-    await state.clear()
+@router.callback_query(F.data.startswith("add_file:"))
+async def add_file_callback(callback: CallbackQuery, state: FSMContext):
+    category_name = callback.data.split(":")[1]
+    await state.update_data(category_name=category_name)
+    await state.set_state(UploadStates.waiting_for_file)
+    await callback.message.answer("📤 Please send the file to upload:")
+    await callback.answer()

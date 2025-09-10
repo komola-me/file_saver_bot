@@ -12,6 +12,7 @@ from app.middlewares import DbSessionMiddleware
 from app.handlers.menu import router as main_router
 from app.handlers.upload import router as upload_router
 from app.handlers.my_files import router as my_files_router
+from app.handlers.update import router as update_router
 
 
 logging.basicConfig(level=logging.INFO, stream=sys.stdout)
@@ -33,6 +34,7 @@ def create_dispatcher() -> Dispatcher:
     dp.include_router(main_router)
     dp.include_router(upload_router)
     dp.include_router(my_files_router)
+    dp.include_router(update_router)
 
     return dp
 
